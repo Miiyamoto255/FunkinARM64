@@ -76,4 +76,4 @@ jobs:
             launcher command, and a Games-menu desktop entry. Video cutscenes
             work via the system libVLC (pulled in as a dependency).
           files: fnf-vslice_0.8.6_arm64.deb
-          make_latest: truevv
+          make_latest: true
