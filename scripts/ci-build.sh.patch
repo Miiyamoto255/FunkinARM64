@@ -1,0 +1,21 @@
+sudo apt-get update -qq
+sudo apt-get install -y --no-install-recommends \
+  git curl wget make g++ gcc pkg-config unzip file python3 python3-pil \
+  libmpfr6 libmpc3 libisl23 libzstd1 \
+  libudev-dev libdbus-1-dev libvlccore-dev libvlc-dev \
+  libx11-dev libxext-dev libxrandr-dev libxi-dev libxinerama-dev \
+  libxcursor-dev libxss-dev libxfixes-dev libxrender-dev libxcb1-dev \
+  libgl-dev libegl-dev libglx-dev libgbm-dev libdrm-dev \
+  libasound2-dev libpulse-dev libwayland-dev libxkbcommon-dev \
+  libwayland-client0 libwayland-cursor0 \
+  qemu-user xvfb
+
+# Some Ubuntu releases provide qemu-aarch64-static only through
+# qemu-user-static; install it separately when available.
+if ! command -v qemu-aarch64-static >/dev/null 2>&1; then
+  sudo apt-get install -y --no-install-recommends qemu-user-static 2>/dev/null || true
+fi
+if ! command -v qemu-aarch64-static >/dev/null 2>&1 && ! command -v qemu-aarch64 >/dev/null 2>&1; then
+  echo "ERROR: No ARM64 QEMU emulator is available"
+  exit 1
+fi
