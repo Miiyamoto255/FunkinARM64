@@ -32,8 +32,8 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 350
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 500
     steps:
       - name: Checkout port repo
         uses: actions/checkout@v4
