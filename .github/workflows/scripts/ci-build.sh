@@ -47,18 +47,26 @@ fi
 command -v wayland-scanner
 
 # ---------- [2/9] Haxe 4.3.6 + Neko 2.4.1 (x64 host toolchain) ----------
-echo "=== [2/9] Haxe 4.3.6 + Neko 2.4.1 ==="
-mkdir -p "$WORK/toolchain" && cd "$WORK/toolchain"
-curl -fsSL -o neko.tar.gz "https://github.com/HaxeFoundation/neko/releases/download/v2-4-1/neko-2.4.1-linux64.tar.gz"
-tar -xzf neko.tar.gz && rm neko.tar.gz
-curl -fsSL -o haxe.tar.gz "https://github.com/HaxeFoundation/haxe/releases/download/4.3.6/haxe-4.3.6-linux64.tar.gz"
-tar -xzf haxe.tar.gz && rm haxe.tar.gz
-export NEKOPATH="$WORK/toolchain/$(find . -maxdepth 1 -type d -name 'neko*linux64' | head -1 | xargs basename)"
-export HAXEPATH="$WORK/toolchain/$(find . -maxdepth 1 -type d -name 'haxe_*' | head -1 | xargs basename)"
-export PATH="$HAXEPATH:$NEKOPATH:$PATH"
-export HAXE_STD_PATH="$HAXEPATH/std"
-export LD_LIBRARY_PATH="$NEKOPATH:${LD_LIBRARY_PATH:-}"
-echo "haxe: $(haxe --version)  neko: $(neko -version 2>&1 | head -1)"
+echo "=== [2/9] Haxe + Neko ==="
+
+case "$(uname -m)" in
+  aarch64|arm64)
+    sudo apt-get install -y haxe neko
+    ;;
+  *)
+    echo "This build requires an ARM64 runner (aarch64), got: $(uname -m)"
+    exit 1
+    ;;
+esac
+
+if [ "$(uname -m)" != "$(dpkg --print-architecture)" ] && \
+   [ "$(uname -m)" != "aarch64" ]; then
+  echo "Architecture mismatch"
+  exit 1
+fi
+
+haxe --version
+neko -version
 
 # ---------- [3/9] haxelib + FunkinCrew patched clients ----------
 echo "=== [3/9] haxelib setup ==="
