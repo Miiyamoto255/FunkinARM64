@@ -40,7 +40,7 @@ sudo apt-get install -y --no-install-recommends \
   libgl-dev libegl-dev libglx-dev libgbm-dev libdrm-dev \
   libasound2-dev libpulse-dev libwayland-dev libxkbcommon-dev \
   libwayland-client0 libwayland-cursor0 \
-  qemu-user-static xvfb
+  qemu-user xvfb
 if ! command -v wayland-scanner >/dev/null 2>&1; then
   sudo apt-get install -y libwayland-bin 2>/dev/null || sudo apt-get install -y libwayland-dev
 fi
