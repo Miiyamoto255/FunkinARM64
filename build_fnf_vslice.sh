@@ -712,7 +712,10 @@ build_linux_arm_native() {
     cd "$SRC_DIR"
     export HXCPP_COMPILE_THREADS="$(nproc)"
     log "Rebuilding Lime native binaries for Linux ($deb_arch)..."
-    haxelib run lime rebuild linux "$lime_arch" $hxcpp_def -nocffi ${EXTRA_DEFINES[@]+"${EXTRA_DEFINES[@]}"}
+    if ! haxelib run lime rebuild linux "$lime_arch" $hxcpp_def -nocffi ${EXTRA_DEFINES[@]+"${EXTRA_DEFINES[@]}"}; then
+        log "Retrying lime rebuild linux with -Drpi for ARM SIMD compatibility..."
+        haxelib run lime rebuild linux "$lime_arch" -Drpi $hxcpp_def -nocffi ${EXTRA_DEFINES[@]+"${EXTRA_DEFINES[@]}"}
+    fi
 
     log "Compiling FNF V-Slice for Linux ($deb_arch)..."
     haxelib run lime build linux "$BUILD_MODE" "$lime_arch" $hxcpp_def ${EXTRA_DEFINES[@]+"${EXTRA_DEFINES[@]}"}
@@ -845,7 +848,9 @@ fi
 haxelib --always run lime setup -nocffi
 haxelib run lime rebuild tools -nocffi || true
 haxelib run lime rebuild hxcpp -nocffi || true
-haxelib run lime rebuild linux $lime_arch $hxcpp_def -nocffi ${EXTRA_DEFINES[*]:-}
+if ! haxelib run lime rebuild linux $lime_arch $hxcpp_def -nocffi ${EXTRA_DEFINES[*]:-}; then
+    haxelib run lime rebuild linux $lime_arch -Drpi $hxcpp_def -nocffi ${EXTRA_DEFINES[*]:-}
+fi
 haxelib run lime build linux $BUILD_MODE $lime_arch $hxcpp_def ${EXTRA_DEFINES[*]:-}
 CHROOT_EOF
 
@@ -1046,16 +1051,16 @@ main() {
     case "$TARGET_ARCH" in
         linux-arm64)
             if is_host_arm64; then
-                build_linux_arm_native "arm64" "-64" "-DHXCPP_ARM64 -DHXCPP_LINUX_ARM64"
+                build_linux_arm_native "arm64" "-arm64" "-DHXCPP_ARM64 -DHXCPP_LINUX_ARM64"
             else
-                build_linux_arm_via_qemu "arm64" "qemu-aarch64-static" "-DHXCPP_ARM64 -DHXCPP_LINUX_ARM64" "-64"
+                build_linux_arm_via_qemu "arm64" "qemu-aarch64-static" "-DHXCPP_ARM64 -DHXCPP_LINUX_ARM64" "-arm64"
             fi
             ;;
         linux-arm32)
             if is_host_arm32; then
-                build_linux_arm_native "armhf" "-arm" "-DHXCPP_ARMV7 -DHXCPP_LINUX_ARMV7"
+                build_linux_arm_native "armhf" "-armv7" "-DHXCPP_ARMV7 -DHXCPP_LINUX_ARMV7"
             else
-                build_linux_arm_via_qemu "armhf" "qemu-arm-static" "-DHXCPP_ARMV7 -DHXCPP_LINUX_ARMV7" "-arm"
+                build_linux_arm_via_qemu "armhf" "qemu-arm-static" "-DHXCPP_ARMV7 -DHXCPP_LINUX_ARMV7" "-armv7"
             fi
             ;;
         android-armv7)
