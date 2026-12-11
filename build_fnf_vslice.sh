@@ -40,6 +40,7 @@ EXTRA_DEFINES=()
 DEFINES_SET=false
 WIN_ARM_METHOD="llvm-mingw"
 WIN_QCOW2_PATH=""
+CHROOT_ROOTFS_DIR=""
 
 # ------------------------------------------------------------------------------
 # Usage & Argument Parsing
@@ -412,6 +413,26 @@ show_cli_ui() {
 # ------------------------------------------------------------------------------
 # Base System Dependencies, Haxe, Neko, & Funkin Source
 # ------------------------------------------------------------------------------
+needs_qemu_chroot() {
+    case "$TARGET_ARCH" in
+        linux-arm64) ! is_host_arm64 ;;
+        linux-arm32) ! is_host_arm32 ;;
+        *) return 1 ;;
+    esac
+}
+
+install_host_minimal_packages() {
+    log "Installing minimal host dependencies (git, dpkg-dev)..."
+    if command -v apt-get >/dev/null 2>&1; then
+        sudo apt-get update
+        sudo apt-get install -y git curl wget dpkg-dev
+    elif command -v dnf >/dev/null 2>&1; then
+        sudo dnf install -y git curl wget dpkg
+    elif command -v pacman >/dev/null 2>&1; then
+        sudo pacman -Sy --needed --noconfirm git curl wget dpkg
+    fi
+}
+
 install_base_packages() {
     log "Installing base build dependencies..."
     if command -v apt-get >/dev/null 2>&1; then
@@ -521,14 +542,18 @@ prepare_funkin_source() {
 
 setup_haxelibs_and_lime() {
     cd "$SRC_DIR"
-    log "Installing hmm and project Haxe dependencies..."
+    log "Installing FunkinCrew patched haxelib/hmm and project dependencies..."
+    haxelib --global git haxelib https://github.com/FunkinCrew/haxelib.git --quiet || true
+    haxelib --global git hmm https://github.com/FunkinCrew/hmm.git --quiet || true
     haxelib --global install hmm --quiet || true
     haxelib --global run hmm setup --quiet || true
 
     if ! haxelib --global run hmm install -q; then
-        log "Standard hmm install hit an issue; trying FunkinCrew patched haxelib/hmm..."
-        haxelib --global git haxelib https://github.com/FunkinCrew/haxelib.git --quiet || true
-        haxelib --global git hmm https://github.com/FunkinCrew/hmm.git --quiet || true
+        log "Retrying hmm install after unshallowing any git haxelibs..."
+        for gitdir in .haxelib/*/git; do
+            [[ -d "$gitdir/.git" ]] || continue
+            git -C "$gitdir" fetch --unshallow 2>/dev/null || git -C "$gitdir" fetch --all 2>/dev/null || true
+        done
         haxelib --global run hmm install -q
     fi
 
@@ -634,10 +659,10 @@ build_linux_arm_native() {
 
     cd "$SRC_DIR"
     log "Rebuilding Lime native binaries for Linux ($deb_arch)..."
-    haxelib run lime rebuild linux "$lime_arch" $hxcpp_def "${EXTRA_DEFINES[@]:-}"
+    haxelib run lime rebuild linux "$lime_arch" $hxcpp_def ${EXTRA_DEFINES[@]+"${EXTRA_DEFINES[@]}"}
 
     log "Compiling FNF V-Slice for Linux ($deb_arch)..."
-    haxelib run lime build linux "$BUILD_MODE" "$lime_arch" $hxcpp_def "${EXTRA_DEFINES[@]:-}"
+    haxelib run lime build linux "$BUILD_MODE" "$lime_arch" $hxcpp_def ${EXTRA_DEFINES[@]+"${EXTRA_DEFINES[@]}"}
 
     local mode_dir="release"
     [[ "$BUILD_MODE" == "-debug" ]] && mode_dir="debug"
@@ -647,52 +672,57 @@ build_linux_arm_native() {
     package_deb "$bin_dir" "$deb_arch"
 }
 
+cleanup_chroot() {
+    local dir="${CHROOT_ROOTFS_DIR:-}"
+    [[ -n "$dir" ]] || return 0
+    sudo umount -lf "$dir/build/Funkin" 2>/dev/null || true
+    sudo umount -lf "$dir/build/out" 2>/dev/null || true
+    sudo umount -lf "$dir/dev" 2>/dev/null || true
+    sudo umount -lf "$dir/proc" 2>/dev/null || true
+    sudo umount -lf "$dir/sys" 2>/dev/null || true
+}
+
 build_linux_arm_via_qemu() {
     local deb_arch="$1"     # arm64 or armhf
     local qemu_bin="$2"     # qemu-aarch64-static or qemu-arm-static
     local hxcpp_def="$3"
     local lime_arch="$4"
-    local rootfs_dir="$HOME/.cache/fnf-vslice-rootfs-$deb_arch"
+    CHROOT_ROOTFS_DIR="$HOME/.cache/fnf-vslice-rootfs-$deb_arch"
 
     log "Host is $HOST_ARCH (not $deb_arch). Setting up QEMU chroot ($qemu_bin)..."
     if command -v apt-get >/dev/null 2>&1; then
         sudo apt-get install -y qemu-user-static binfmt-support debootstrap
+        sudo update-binfmts --enable qemu-aarch64 2>/dev/null || true
+        sudo update-binfmts --enable qemu-arm 2>/dev/null || true
     else
         die "QEMU user-mode chroot setup requires debootstrap and qemu-user-static."
     fi
 
-    if [[ ! -d "$rootfs_dir/usr" ]]; then
-        log "Bootstrapping Debian Bookworm $deb_arch rootfs in $rootfs_dir..."
-        sudo mkdir -p "$rootfs_dir"
-        sudo debootstrap --arch="$deb_arch" --foreign bookworm "$rootfs_dir" http://deb.debian.org/debian
-        sudo cp "$(command -v "$qemu_bin")" "$rootfs_dir/usr/bin/"
-        sudo chroot "$rootfs_dir" /debootstrap/debootstrap --second-stage
+    if [[ ! -d "$CHROOT_ROOTFS_DIR/usr" ]]; then
+        log "Bootstrapping Debian Bookworm $deb_arch rootfs in $CHROOT_ROOTFS_DIR..."
+        sudo mkdir -p "$CHROOT_ROOTFS_DIR"
+        sudo debootstrap --arch="$deb_arch" --foreign bookworm "$CHROOT_ROOTFS_DIR" http://deb.debian.org/debian
+        sudo cp "$(command -v "$qemu_bin")" "$CHROOT_ROOTFS_DIR/usr/bin/"
+        sudo chroot "$CHROOT_ROOTFS_DIR" /debootstrap/debootstrap --second-stage
     else
-        sudo cp "$(command -v "$qemu_bin")" "$rootfs_dir/usr/bin/" || true
+        sudo cp "$(command -v "$qemu_bin")" "$CHROOT_ROOTFS_DIR/usr/bin/" || true
     fi
 
-    sudo mkdir -p "$rootfs_dir/build/Funkin" "$rootfs_dir/build/out"
-    sudo mount --bind /dev "$rootfs_dir/dev" || true
-    sudo mount --bind /proc "$rootfs_dir/proc" || true
-    sudo mount --bind /sys "$rootfs_dir/sys" || true
-    sudo mount --bind "$SRC_DIR" "$rootfs_dir/build/Funkin"
-    sudo mount --bind "$OUT_DIR" "$rootfs_dir/build/out"
-    sudo cp /etc/resolv.conf "$rootfs_dir/etc/resolv.conf"
+    sudo mkdir -p "$CHROOT_ROOTFS_DIR/build/Funkin" "$CHROOT_ROOTFS_DIR/build/out"
+    sudo mount --bind /dev "$CHROOT_ROOTFS_DIR/dev" || true
+    sudo mount --bind /proc "$CHROOT_ROOTFS_DIR/proc" || true
+    sudo mount --bind /sys "$CHROOT_ROOTFS_DIR/sys" || true
+    sudo mount --bind "$SRC_DIR" "$CHROOT_ROOTFS_DIR/build/Funkin"
+    sudo mount --bind "$OUT_DIR" "$CHROOT_ROOTFS_DIR/build/out"
+    sudo cp /etc/resolv.conf "$CHROOT_ROOTFS_DIR/etc/resolv.conf"
 
-    cleanup_chroot() {
-        sudo umount -lf "$rootfs_dir/build/Funkin" 2>/dev/null || true
-        sudo umount -lf "$rootfs_dir/build/out" 2>/dev/null || true
-        sudo umount -lf "$rootfs_dir/dev" 2>/dev/null || true
-        sudo umount -lf "$rootfs_dir/proc" 2>/dev/null || true
-        sudo umount -lf "$rootfs_dir/sys" 2>/dev/null || true
-    }
     trap cleanup_chroot EXIT
 
     local mode_dir="release"
     [[ "$BUILD_MODE" == "-debug" ]] && mode_dir="debug"
 
     log "Running inside QEMU $deb_arch chroot to install deps and compile FNF V-Slice..."
-    sudo chroot "$rootfs_dir" /bin/bash -e <<CHROOT_EOF
+    sudo chroot "$CHROOT_ROOTFS_DIR" /bin/bash -e <<CHROOT_EOF
 export DEBIAN_FRONTEND=noninteractive
 export HOME=/root
 export HAXELIB_PATH=/root/haxelib
@@ -701,15 +731,40 @@ apt-get install -y git curl wget unzip xz-utils build-essential g++ gcc make cma
     libgl1-mesa-dev libglu1-mesa-dev libasound2-dev libx11-dev libxext-dev libxi-dev \
     libxrandr-dev libxinerama-dev libpulse-dev libxcursor-dev libdbus-1-dev libdrm-dev \
     libgbm-dev libudev-dev libwayland-dev libvlc-dev libvlccore-dev libvlccore9 \
-    neko neko-dev haxe || true
+    neko neko-dev
+
+# Install Haxe $HAXE_VERSION on arm64 (Debian Bookworm ships older Haxe 4.2.x)
+if [ "$deb_arch" = "arm64" ]; then
+    if ! command -v haxe >/dev/null 2>&1 || [ "\$(haxe --version 2>/dev/null)" != "$HAXE_VERSION" ]; then
+        wget -qO /tmp/haxe.tar.gz "https://github.com/HaxeFoundation/haxe/releases/download/${HAXE_VERSION}/haxe-${HAXE_VERSION}-linux-arm64.tar.gz"
+        mkdir -p /opt/haxe
+        tar -xzf /tmp/haxe.tar.gz -C /opt/haxe --strip-components=1
+        ln -sf /opt/haxe/haxe /usr/local/bin/haxe
+        ln -sf /opt/haxe/haxelib /usr/local/bin/haxelib
+        rm -f /tmp/haxe.tar.gz
+    fi
+else
+    apt-get install -y haxe || true
+fi
 
 mkdir -p /root/haxelib
 haxelib setup /root/haxelib
 
 cd /build/Funkin
+# Use FunkinCrew patched haxelib/hmm so commit-hash checkouts in hmm.json succeed
+haxelib --global git haxelib https://github.com/FunkinCrew/haxelib.git --quiet || true
+haxelib --global git hmm https://github.com/FunkinCrew/hmm.git --quiet || true
 haxelib --global install hmm --quiet || true
 haxelib --global run hmm setup --quiet || true
-haxelib --global run hmm install -q
+
+if ! haxelib --global run hmm install -q; then
+    for gitdir in .haxelib/*/git; do
+        [ -d "\$gitdir/.git" ] || continue
+        git -C "\$gitdir" fetch --unshallow 2>/dev/null || git -C "\$gitdir" fetch --all 2>/dev/null || true
+    done
+    haxelib --global run hmm install -q
+fi
+
 haxelib --global fixrepo || true
 
 if [ -d ".haxelib/hxcpp/git/tools/hxcpp" ]; then
@@ -747,7 +802,7 @@ build_android_armv7() {
         sudo pacman -Sy --needed --noconfirm jdk17-openjdk unzip wget
     fi
 
-    local android_sdk="$HOME/Android/Sdk"
+    local android_sdk="${ANDROID_HOME:-$HOME/Android/Sdk}"
     local cmdline_dir="$android_sdk/cmdline-tools/latest"
     mkdir -p "$cmdline_dir"
 
@@ -793,10 +848,10 @@ EOF
 
     cd "$SRC_DIR"
     log "Rebuilding Lime Android binaries for ARMv7..."
-    haxelib run lime rebuild android -armv7 -DHXCPP_ARMV7 "${EXTRA_DEFINES[@]:-}"
+    haxelib run lime rebuild android -armv7 -DHXCPP_ARMV7 ${EXTRA_DEFINES[@]+"${EXTRA_DEFINES[@]}"}
 
     log "Building FNF V-Slice APK for Android ARMv7..."
-    haxelib run lime build android "$BUILD_MODE" -armv7 -DHXCPP_ARMV7 "${EXTRA_DEFINES[@]:-}"
+    haxelib run lime build android "$BUILD_MODE" -armv7 -DHXCPP_ARMV7 ${EXTRA_DEFINES[@]+"${EXTRA_DEFINES[@]}"}
 
     local apk_found
     apk_found="$(find "$SRC_DIR/export" -type f -name "*.apk" | head -n 1 || true)"
@@ -825,6 +880,8 @@ build_windows_arm64_llvm_mingw() {
     fi
 
     export PATH="$mingw_dir/bin:$PATH"
+    export MINGW_ROOT="$mingw_dir"
+    export HXCPP_CLANG=1
     export CC="aarch64-w64-mingw32-clang"
     export CXX="aarch64-w64-mingw32-clang++"
     export AR="aarch64-w64-mingw32-ar"
@@ -834,10 +891,10 @@ build_windows_arm64_llvm_mingw() {
 
     cd "$SRC_DIR"
     log "Rebuilding Lime for Windows ARM64 (-Dmingw -arm64 -DHXCPP_ARM64)..."
-    haxelib run lime rebuild windows -Dmingw -arm64 -DHXCPP_ARM64 "${EXTRA_DEFINES[@]:-}"
+    haxelib run lime rebuild windows -Dmingw -arm64 -DHXCPP_ARM64 ${EXTRA_DEFINES[@]+"${EXTRA_DEFINES[@]}"}
 
     log "Building FNF V-Slice Windows ARM64 (.exe)..."
-    haxelib run lime build windows "$BUILD_MODE" -Dmingw -arm64 -DHXCPP_ARM64 "${EXTRA_DEFINES[@]:-}"
+    haxelib run lime build windows "$BUILD_MODE" -Dmingw -arm64 -DHXCPP_ARM64 ${EXTRA_DEFINES[@]+"${EXTRA_DEFINES[@]}"}
 
     local exe_found
     exe_found="$(find "$SRC_DIR/export" -type f -name "Funkin.exe" | head -n 1 || true)"
@@ -898,8 +955,13 @@ main() {
     fi
 
     log "Starting FNF V-Slice ($FUNKIN_VERSION) build for $TARGET_ARCH on host $HOST_ARCH"
-    install_base_packages
-    install_haxe_and_neko
+    if needs_qemu_chroot; then
+        install_host_minimal_packages
+    else
+        install_base_packages
+        install_haxe_and_neko
+    fi
+
     prepare_funkin_source
 
     case "$TARGET_ARCH" in
