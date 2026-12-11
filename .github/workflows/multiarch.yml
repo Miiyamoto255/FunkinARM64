@@ -1,4 +1,4 @@
-name: Build FNF V-Slice in multiple architectures
+name: Build FNF V-Slice Multi-Arch
 
 on:
   workflow_dispatch:
@@ -22,7 +22,7 @@ on:
 
 jobs:
   select-targets:
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
     steps:
@@ -36,7 +36,7 @@ jobs:
 
   build:
     needs: select-targets
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     strategy:
       fail-fast: false
       matrix:
@@ -51,7 +51,7 @@ jobs:
 
       - name: Run FNF V-Slice builder (${{ matrix.target }})
         run: |
-          ./build_fnf_vslice.sh \
+          bash build_fnf_vslice.sh \
             --cli \
             --target "${{ matrix.target }}" \
             --version "${{ inputs.version }}" \
