@@ -211,6 +211,11 @@ fetch_available_tags() {
     fi
 }
 
+version_ge() {
+    # Returns 0 if $1 >= $2 (semver)
+    [[ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n 1)" == "$2" ]]
+}
+
 # ------------------------------------------------------------------------------
 # Whiptail UI
 # ------------------------------------------------------------------------------
@@ -369,7 +374,7 @@ show_cli_ui() {
         read -rp "Output directory [default: $DEFAULT_OUT_DIR]: " out_input
         OUT_DIR="$(normalize_path "$out_input" "$DEFAULT_OUT_DIR")"
     else
-        OUT_DIR="$(normalize_path "$OUT_DIR" "$DEFAULT_OUT_DIR")"
+        OUT_DIR="$(normalize_path "$out_input" "$DEFAULT_OUT_DIR")"
     fi
 
     if [[ "$DEFINES_SET" == false ]]; then
@@ -438,22 +443,22 @@ install_base_packages() {
     if command -v apt-get >/dev/null 2>&1; then
         sudo apt-get update
         sudo apt-get install -y \
-            git curl wget unzip xz-utils tar build-essential \
+            git curl wget unzip xz-utils tar build-essential python3 \
             g++ gcc make cmake pkg-config dpkg-dev \
             libgl1-mesa-dev libglu1-mesa-dev libasound2-dev \
             libx11-dev libxext-dev libxi-dev libxrandr-dev libxinerama-dev \
             libpulse-dev libxcursor-dev libdbus-1-dev libdrm-dev libgbm-dev \
-            libudev-dev libwayland-dev libvlc-dev libvlccore-dev libvlccore9
+            libudev-dev libwayland-dev libvlc-dev libvlccore-dev
     elif command -v dnf >/dev/null 2>&1; then
         sudo dnf install -y \
-            git curl wget unzip xz tar gcc gcc-c++ make cmake pkgconf-pkg-config \
+            git curl wget unzip xz tar gcc gcc-c++ make cmake pkgconf-pkg-config python3 \
             mesa-libGL-devel mesa-libGLU-devel alsa-lib-devel \
             libX11-devel libXext-devel libXi-devel libXrandr-devel libXinerama-devel \
             pulseaudio-libs-devel libXcursor-devel dbus-devel libdrm-devel \
             systemd-devel wayland-devel vlc-devel dpkg
     elif command -v pacman >/dev/null 2>&1; then
         sudo pacman -Sy --needed --noconfirm \
-            git curl wget unzip xz tar base-devel cmake pkgconf \
+            git curl wget unzip xz tar base-devel cmake pkgconf python \
             mesa glu alsa-lib libx11 libxext libxi libxrandr libxinerama \
             libpulse libxcursor dbus libdrm systemd wayland vlc dpkg
     else
@@ -462,30 +467,46 @@ install_base_packages() {
 }
 
 install_haxe_and_neko() {
-    if command -v haxe >/dev/null 2>&1 && command -v neko >/dev/null 2>&1; then
-        log "Haxe $(haxe --version) and Neko already installed."
+    local current_haxe=""
+    if command -v haxe >/dev/null 2>&1; then
+        current_haxe="$(haxe --version 2>/dev/null | head -n1 || true)"
+    fi
+
+    if [[ -n "$current_haxe" ]] && version_ge "$current_haxe" "$HAXE_VERSION" && command -v neko >/dev/null 2>&1; then
+        log "Haxe $current_haxe (>= $HAXE_VERSION) and Neko already installed."
         return 0
     fi
 
-    log "Installing Haxe $HAXE_VERSION and Neko $NEKO_VERSION..."
+    log "Installing Haxe (>= $HAXE_VERSION) and Neko..."
+
+    # On ARM hosts, HaxeFoundation does not publish official Linux ARM tarballs; use distro package manager
+    if is_host_arm64 || is_host_arm32; then
+        if command -v apt-get >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y haxe neko neko-dev
+        elif command -v dnf >/dev/null 2>&1; then
+            sudo dnf install -y haxe neko
+        elif command -v pacman >/dev/null 2>&1; then
+            sudo pacman -Sy --needed --noconfirm haxe neko
+        fi
+        current_haxe="$(haxe --version 2>/dev/null | head -n1 || true)"
+        [[ -n "$current_haxe" ]] || die "Haxe installation failed on ARM host."
+        mkdir -p "$HOME/haxelib"
+        haxelib setup "$HOME/haxelib"
+        log "Haxe $current_haxe ready."
+        return 0
+    fi
+
+    # x86_64 Linux: download official Haxe 4.3.6 linux64 tarball + Neko
     local tmp_dir
     tmp_dir="$(mktemp -d)"
 
-    local haxe_arch="linux64"
-    local neko_arch="linux64"
-    if is_host_arm64; then
-        haxe_arch="linux-arm64"
-        neko_arch="linux-arm64"
-    fi
-
-    # Install Neko
     if ! command -v neko >/dev/null 2>&1; then
         if command -v apt-get >/dev/null 2>&1; then
             sudo apt-get install -y neko neko-dev || true
         fi
         if ! command -v neko >/dev/null 2>&1; then
             wget -qO "$tmp_dir/neko.tar.gz" \
-                "https://github.com/HaxeFoundation/neko/releases/download/v${NEKO_VERSION//./-}/neko-${NEKO_VERSION}-${neko_arch}.tar.gz" || true
+                "https://github.com/HaxeFoundation/neko/releases/download/v${NEKO_VERSION//./-}/neko-${NEKO_VERSION}-linux64.tar.gz" || true
             if [[ -s "$tmp_dir/neko.tar.gz" ]]; then
                 sudo mkdir -p /opt/neko
                 sudo tar -xzf "$tmp_dir/neko.tar.gz" -C /opt/neko --strip-components=1
@@ -497,16 +518,13 @@ install_haxe_and_neko() {
         fi
     fi
 
-    # Install Haxe
-    if ! command -v haxe >/dev/null 2>&1; then
-        local haxe_url="https://github.com/HaxeFoundation/haxe/releases/download/${HAXE_VERSION}/haxe-${HAXE_VERSION}-${haxe_arch}.tar.gz"
-        wget -qO "$tmp_dir/haxe.tar.gz" "$haxe_url" \
-            || die "Failed to download Haxe $HAXE_VERSION from $haxe_url"
-        sudo mkdir -p /opt/haxe
-        sudo tar -xzf "$tmp_dir/haxe.tar.gz" -C /opt/haxe --strip-components=1
-        sudo ln -sf /opt/haxe/haxe /usr/local/bin/haxe
-        sudo ln -sf /opt/haxe/haxelib /usr/local/bin/haxelib
-    fi
+    local haxe_url="https://github.com/HaxeFoundation/haxe/releases/download/${HAXE_VERSION}/haxe-${HAXE_VERSION}-linux64.tar.gz"
+    wget -qO "$tmp_dir/haxe.tar.gz" "$haxe_url" \
+        || die "Failed to download Haxe $HAXE_VERSION from $haxe_url"
+    sudo mkdir -p /opt/haxe
+    sudo tar -xzf "$tmp_dir/haxe.tar.gz" -C /opt/haxe --strip-components=1
+    sudo ln -sf /opt/haxe/haxe /usr/local/bin/haxe
+    sudo ln -sf /opt/haxe/haxelib /usr/local/bin/haxelib
 
     rm -rf "$tmp_dir"
     mkdir -p "$HOME/haxelib"
@@ -536,12 +554,49 @@ prepare_funkin_source() {
     fi
 
     cd "$SRC_DIR"
+    touch .env
     log "Updating git submodules (--depth 1, including funkin.assets)..."
     git submodule update --init --recursive --depth 1
 }
 
+# Pre-seed git libraries from hmm.json if hmm/haxelib shallow-checkout fails on a commit SHA
+preseed_hmm_git_libs() {
+    python3 - <<'PYEOF'
+import json, os, subprocess
+
+if not os.path.exists("hmm.json"):
+    raise SystemExit(0)
+
+with open("hmm.json") as f:
+    data = json.load(f)
+
+os.makedirs(".haxelib", exist_ok=True)
+for dep in data.get("dependencies", []):
+    if dep.get("type") != "git":
+        continue
+    name = dep["name"]
+    url = dep["url"]
+    ref = dep.get("ref") or dep.get("branch") or "HEAD"
+    lib_dir = os.path.join(".haxelib", name.replace(".", ","))
+    git_dir = os.path.join(lib_dir, "git")
+    os.makedirs(lib_dir, exist_ok=True)
+    if not os.path.exists(os.path.join(git_dir, ".git")):
+        subprocess.run(["git", "clone", "--filter=blob:none", url, git_dir], check=True)
+    else:
+        subprocess.run(["git", "-C", git_dir, "fetch", "--all", "--tags"], check=False)
+    res = subprocess.run(["git", "-C", git_dir, "checkout", ref], check=False)
+    if res.returncode != 0:
+        subprocess.run(["git", "-C", git_dir, "fetch", "--unshallow"], check=False)
+        subprocess.run(["git", "-C", git_dir, "fetch", "origin", ref], check=False)
+        subprocess.run(["git", "-C", git_dir, "checkout", ref], check=True)
+    with open(os.path.join(lib_dir, ".current"), "w") as cf:
+        cf.write("git")
+PYEOF
+}
+
 setup_haxelibs_and_lime() {
     cd "$SRC_DIR"
+    git config --global advice.detachedHead false || true
     log "Installing FunkinCrew patched haxelib/hmm and project dependencies..."
     haxelib --global git haxelib https://github.com/FunkinCrew/haxelib.git --quiet || true
     haxelib --global git hmm https://github.com/FunkinCrew/hmm.git --quiet || true
@@ -549,11 +604,8 @@ setup_haxelibs_and_lime() {
     haxelib --global run hmm setup --quiet || true
 
     if ! haxelib --global run hmm install -q; then
-        log "Retrying hmm install after unshallowing any git haxelibs..."
-        for gitdir in .haxelib/*/git; do
-            [[ -d "$gitdir/.git" ]] || continue
-            git -C "$gitdir" fetch --unshallow 2>/dev/null || git -C "$gitdir" fetch --all 2>/dev/null || true
-        done
+        log "hmm install hit a git checkout issue; pre-seeding git dependencies from hmm.json..."
+        preseed_hmm_git_libs
         haxelib --global run hmm install -q
     fi
 
@@ -637,7 +689,7 @@ Section: games
 Priority: optional
 Architecture: $deb_arch
 Maintainer: FNF V-Slice Builder <builder@localhost>
-Depends: libc6, libstdc++6, libgl1, libopenal1, libvlc5, libvlccore9
+Depends: libc6, libstdc++6, libgl1, libopenal1, libvlc5
 Description: Friday Night Funkin' V-Slice ($FUNKIN_VERSION) compiled for $deb_arch
 EOF
 
@@ -658,6 +710,7 @@ build_linux_arm_native() {
     setup_haxelibs_and_lime
 
     cd "$SRC_DIR"
+    export HXCPP_COMPILE_THREADS="$(nproc)"
     log "Rebuilding Lime native binaries for Linux ($deb_arch)..."
     haxelib run lime rebuild linux "$lime_arch" $hxcpp_def ${EXTRA_DEFINES[@]+"${EXTRA_DEFINES[@]}"}
 
@@ -699,9 +752,10 @@ build_linux_arm_via_qemu() {
     fi
 
     if [[ ! -d "$CHROOT_ROOTFS_DIR/usr" ]]; then
-        log "Bootstrapping Debian Bookworm $deb_arch rootfs in $CHROOT_ROOTFS_DIR..."
+        # Debian Trixie provides prebuilt Haxe 4.3.7 + Neko 2.4.1 packages for both arm64 and armhf
+        log "Bootstrapping Debian Trixie $deb_arch rootfs in $CHROOT_ROOTFS_DIR..."
         sudo mkdir -p "$CHROOT_ROOTFS_DIR"
-        sudo debootstrap --arch="$deb_arch" --foreign bookworm "$CHROOT_ROOTFS_DIR" http://deb.debian.org/debian
+        sudo debootstrap --arch="$deb_arch" --foreign trixie "$CHROOT_ROOTFS_DIR" http://deb.debian.org/debian
         sudo cp "$(command -v "$qemu_bin")" "$CHROOT_ROOTFS_DIR/usr/bin/"
         sudo chroot "$CHROOT_ROOTFS_DIR" /debootstrap/debootstrap --second-stage
     else
@@ -726,42 +780,56 @@ build_linux_arm_via_qemu() {
 export DEBIAN_FRONTEND=noninteractive
 export HOME=/root
 export HAXELIB_PATH=/root/haxelib
+export HXCPP_COMPILE_THREADS=$(nproc)
+
 apt-get update
-apt-get install -y git curl wget unzip xz-utils build-essential g++ gcc make cmake pkg-config \
+apt-get install -y git curl wget unzip xz-utils build-essential python3 g++ gcc make cmake pkg-config \
     libgl1-mesa-dev libglu1-mesa-dev libasound2-dev libx11-dev libxext-dev libxi-dev \
     libxrandr-dev libxinerama-dev libpulse-dev libxcursor-dev libdbus-1-dev libdrm-dev \
-    libgbm-dev libudev-dev libwayland-dev libvlc-dev libvlccore-dev libvlccore9 \
-    neko neko-dev
+    libgbm-dev libudev-dev libwayland-dev libvlc-dev libvlccore-dev \
+    neko neko-dev haxe
 
-# Install Haxe $HAXE_VERSION on arm64 (Debian Bookworm ships older Haxe 4.2.x)
-if [ "$deb_arch" = "arm64" ]; then
-    if ! command -v haxe >/dev/null 2>&1 || [ "\$(haxe --version 2>/dev/null)" != "$HAXE_VERSION" ]; then
-        wget -qO /tmp/haxe.tar.gz "https://github.com/HaxeFoundation/haxe/releases/download/${HAXE_VERSION}/haxe-${HAXE_VERSION}-linux-arm64.tar.gz"
-        mkdir -p /opt/haxe
-        tar -xzf /tmp/haxe.tar.gz -C /opt/haxe --strip-components=1
-        ln -sf /opt/haxe/haxe /usr/local/bin/haxe
-        ln -sf /opt/haxe/haxelib /usr/local/bin/haxelib
-        rm -f /tmp/haxe.tar.gz
-    fi
-else
-    apt-get install -y haxe || true
-fi
+echo "Chroot Haxe version: \$(haxe --version)"
 
 mkdir -p /root/haxelib
 haxelib setup /root/haxelib
+git config --global advice.detachedHead false || true
 
 cd /build/Funkin
-# Use FunkinCrew patched haxelib/hmm so commit-hash checkouts in hmm.json succeed
+touch .env
+
 haxelib --global git haxelib https://github.com/FunkinCrew/haxelib.git --quiet || true
 haxelib --global git hmm https://github.com/FunkinCrew/hmm.git --quiet || true
 haxelib --global install hmm --quiet || true
 haxelib --global run hmm setup --quiet || true
 
 if ! haxelib --global run hmm install -q; then
-    for gitdir in .haxelib/*/git; do
-        [ -d "\$gitdir/.git" ] || continue
-        git -C "\$gitdir" fetch --unshallow 2>/dev/null || git -C "\$gitdir" fetch --all 2>/dev/null || true
-    done
+    echo "hmm install hit a git checkout issue; pre-seeding git dependencies from hmm.json..."
+    python3 - <<'PYEOF'
+import json, os, subprocess
+with open("hmm.json") as f:
+    data = json.load(f)
+os.makedirs(".haxelib", exist_ok=True)
+for dep in data.get("dependencies", []):
+    if dep.get("type") != "git":
+        continue
+    name, url = dep["name"], dep["url"]
+    ref = dep.get("ref") or dep.get("branch") or "HEAD"
+    lib_dir = os.path.join(".haxelib", name.replace(".", ","))
+    git_dir = os.path.join(lib_dir, "git")
+    os.makedirs(lib_dir, exist_ok=True)
+    if not os.path.exists(os.path.join(git_dir, ".git")):
+        subprocess.run(["git", "clone", "--filter=blob:none", url, git_dir], check=True)
+    else:
+        subprocess.run(["git", "-C", git_dir, "fetch", "--all", "--tags"], check=False)
+    res = subprocess.run(["git", "-C", git_dir, "checkout", ref], check=False)
+    if res.returncode != 0:
+        subprocess.run(["git", "-C", git_dir, "fetch", "--unshallow"], check=False)
+        subprocess.run(["git", "-C", git_dir, "fetch", "origin", ref], check=False)
+        subprocess.run(["git", "-C", git_dir, "checkout", ref], check=True)
+    with open(os.path.join(lib_dir, ".current"), "w") as cf:
+        cf.write("git")
+PYEOF
     haxelib --global run hmm install -q
 fi
 
@@ -802,7 +870,11 @@ build_android_armv7() {
         sudo pacman -Sy --needed --noconfirm jdk17-openjdk unzip wget
     fi
 
-    local android_sdk="${ANDROID_HOME:-$HOME/Android/Sdk}"
+    local android_sdk="$HOME/Android/Sdk"
+    if [[ -n "${ANDROID_HOME:-}" && -w "${ANDROID_HOME}" ]]; then
+        android_sdk="$ANDROID_HOME"
+    fi
+
     local cmdline_dir="$android_sdk/cmdline-tools/latest"
     mkdir -p "$cmdline_dir"
 
@@ -822,6 +894,7 @@ build_android_armv7() {
     export JAVA_HOME
     JAVA_HOME="$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")"
     export PATH="$cmdline_dir/bin:$android_sdk/platform-tools:$PATH"
+    export GRADLE_OPTS="-Dorg.gradle.daemon=false -Xmx4g"
 
     yes | sdkmanager --licenses >/dev/null 2>&1 || true
     sdkmanager --install \
@@ -847,6 +920,7 @@ build_android_armv7() {
 EOF
 
     cd "$SRC_DIR"
+    export HXCPP_COMPILE_THREADS="$(nproc)"
     log "Rebuilding Lime Android binaries for ARMv7..."
     haxelib run lime rebuild android -armv7 -DHXCPP_ARMV7 ${EXTRA_DEFINES[@]+"${EXTRA_DEFINES[@]}"}
 
@@ -890,11 +964,16 @@ build_windows_arm64_llvm_mingw() {
     setup_haxelibs_and_lime
 
     cd "$SRC_DIR"
+    export HXCPP_COMPILE_THREADS="$(nproc)"
     log "Rebuilding Lime for Windows ARM64 (-Dmingw -arm64 -DHXCPP_ARM64)..."
-    haxelib run lime rebuild windows -Dmingw -arm64 -DHXCPP_ARM64 ${EXTRA_DEFINES[@]+"${EXTRA_DEFINES[@]}"}
+    haxelib run lime rebuild windows -Dmingw -arm64 -DHXCPP_ARM64 \
+        -DCC=aarch64-w64-mingw32-clang -DCXX=aarch64-w64-mingw32-clang++ \
+        ${EXTRA_DEFINES[@]+"${EXTRA_DEFINES[@]}"}
 
     log "Building FNF V-Slice Windows ARM64 (.exe)..."
-    haxelib run lime build windows "$BUILD_MODE" -Dmingw -arm64 -DHXCPP_ARM64 ${EXTRA_DEFINES[@]+"${EXTRA_DEFINES[@]}"}
+    haxelib run lime build windows "$BUILD_MODE" -Dmingw -arm64 -DHXCPP_ARM64 \
+        -DCC=aarch64-w64-mingw32-clang -DCXX=aarch64-w64-mingw32-clang++ \
+        ${EXTRA_DEFINES[@]+"${EXTRA_DEFINES[@]}"}
 
     local exe_found
     exe_found="$(find "$SRC_DIR/export" -type f -name "Funkin.exe" | head -n 1 || true)"
