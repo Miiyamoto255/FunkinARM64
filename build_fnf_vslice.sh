@@ -625,9 +625,9 @@ setup_haxelibs_and_lime() {
         git -C .haxelib/lime/git submodule update --init --recursive --depth 1 || true
     fi
 
-    haxelib --always run lime setup
-    haxelib run lime rebuild tools || true
-    haxelib run lime rebuild hxcpp || true
+    haxelib --always run lime setup -nocffi
+    haxelib run lime rebuild tools -nocffi || true
+    haxelib run lime rebuild hxcpp -nocffi || true
 }
 
 # ------------------------------------------------------------------------------
@@ -712,7 +712,7 @@ build_linux_arm_native() {
     cd "$SRC_DIR"
     export HXCPP_COMPILE_THREADS="$(nproc)"
     log "Rebuilding Lime native binaries for Linux ($deb_arch)..."
-    haxelib run lime rebuild linux "$lime_arch" $hxcpp_def ${EXTRA_DEFINES[@]+"${EXTRA_DEFINES[@]}"}
+    haxelib run lime rebuild linux "$lime_arch" $hxcpp_def -nocffi ${EXTRA_DEFINES[@]+"${EXTRA_DEFINES[@]}"}
 
     log "Compiling FNF V-Slice for Linux ($deb_arch)..."
     haxelib run lime build linux "$BUILD_MODE" "$lime_arch" $hxcpp_def ${EXTRA_DEFINES[@]+"${EXTRA_DEFINES[@]}"}
@@ -842,10 +842,10 @@ if [ -d ".haxelib/lime/git" ]; then
     git -C .haxelib/lime/git submodule update --init --recursive --depth 1 || true
 fi
 
-haxelib --always run lime setup
-haxelib run lime rebuild tools || true
-haxelib run lime rebuild hxcpp || true
-haxelib run lime rebuild linux $lime_arch $hxcpp_def ${EXTRA_DEFINES[*]:-}
+haxelib --always run lime setup -nocffi
+haxelib run lime rebuild tools -nocffi || true
+haxelib run lime rebuild hxcpp -nocffi || true
+haxelib run lime rebuild linux $lime_arch $hxcpp_def -nocffi ${EXTRA_DEFINES[*]:-}
 haxelib run lime build linux $BUILD_MODE $lime_arch $hxcpp_def ${EXTRA_DEFINES[*]:-}
 CHROOT_EOF
 
@@ -922,7 +922,7 @@ EOF
     cd "$SRC_DIR"
     export HXCPP_COMPILE_THREADS="$(nproc)"
     log "Rebuilding Lime Android binaries for ARMv7..."
-    haxelib run lime rebuild android -armv7 -DHXCPP_ARMV7 ${EXTRA_DEFINES[@]+"${EXTRA_DEFINES[@]}"}
+    haxelib run lime rebuild android -armv7 -DHXCPP_ARMV7 -nocffi ${EXTRA_DEFINES[@]+"${EXTRA_DEFINES[@]}"}
 
     log "Building FNF V-Slice APK for Android ARMv7..."
     haxelib run lime build android "$BUILD_MODE" -armv7 -DHXCPP_ARMV7 ${EXTRA_DEFINES[@]+"${EXTRA_DEFINES[@]}"}
@@ -966,7 +966,7 @@ build_windows_arm64_llvm_mingw() {
     cd "$SRC_DIR"
     export HXCPP_COMPILE_THREADS="$(nproc)"
     log "Rebuilding Lime for Windows ARM64 (-Dmingw -arm64 -DHXCPP_ARM64)..."
-    haxelib run lime rebuild windows -Dmingw -arm64 -DHXCPP_ARM64 \
+    haxelib run lime rebuild windows -Dmingw -arm64 -DHXCPP_ARM64 -nocffi \
         -DCC=aarch64-w64-mingw32-clang -DCXX=aarch64-w64-mingw32-clang++ \
         ${EXTRA_DEFINES[@]+"${EXTRA_DEFINES[@]}"}
 
