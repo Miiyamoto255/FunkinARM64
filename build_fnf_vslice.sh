@@ -374,7 +374,7 @@ show_cli_ui() {
         read -rp "Output directory [default: $DEFAULT_OUT_DIR]: " out_input
         OUT_DIR="$(normalize_path "$out_input" "$DEFAULT_OUT_DIR")"
     else
-        OUT_DIR="$(normalize_path "$out_input" "$DEFAULT_OUT_DIR")"
+        OUT_DIR="$(normalize_path "$OUT_DIR" "$DEFAULT_OUT_DIR")"
     fi
 
     if [[ "$DEFINES_SET" == false ]]; then
