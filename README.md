@@ -2,10 +2,10 @@
 A port of the well-known rhythm game made by the @FunkinCrew with HaxeFlixel for Linux ARM64 and other platforms
 
 
-# Friday Night Funkin' V-Slice (v0.8.6) — Linux ARM64
+# Friday Night Funkin' V-Slice (v0.8.6) — ARM
 
 
-Native Linux ARM64 (aarch64) build of **Friday Night Funkin' V-Slice 0.8.6**, optimized for 64-bit ARM single-board computers (like the Raspberry Pi 4/5 running a 64-bit OS), ARM Linux handhelds, and 64-bit ARM desktop environments.
+Native Linux ARM64 (aarch64) build of **Friday Night Funkin' V-Slice 0.8.6**, optimized for 64-bit ARM single-board computers (like the Raspberry Pi 4/5 running a 64-bit OS), ARM Linux handhelds, and 64-bit ARM desktop environments, as well as planned Windows ARM, Linux ARM32, and Android ARMv7 builds (see GitHub Actions)
 
 * Game by The Funkin' Crew ([FunkinCrew/Funkin](https://github.com/FunkinCrew/Funkin), tag `v0.8.6`)
 * ARM64 cross-build pipeline & packaging by [Miiyamoto255](https://github.com/Miiyamoto255)
@@ -19,7 +19,7 @@ Native Linux ARM64 (aarch64) build of **Friday Night Funkin' V-Slice 0.8.6**, op
 * **`fnf-vslice_0.8.6_arm64.deb`** — Debian/Ubuntu package installer (Recommended)
 
 Grab it from the [Releases page](https://github.com/Miiyamoto255/FunkinARM64/releases).
-A GitHub Actions workflow (`.github/workflows/build-arm64.yml`) rebuilds the package on every update: it cross-compiles the game with an Ubuntu jammy gcc-12 aarch64 toolchain, headless-boots the ARM64 binary under qemu-user + Xvfb to verify it reaches the end of the preloader, and attaches the `.deb` to the release automatically.
+A GitHub Actions workflow (`.github/workflows/build-fnf-vslice`) rebuilds the package on every update: it cross-compiles the game with an Ubuntu jammy gcc-12 aarch64 toolchain, headless-boots the ARM64 binary under qemu-user + Xvfb to verify it reaches the end of the preloader, and attaches the `.deb` to the release automatically.
 
 ---
 
@@ -108,6 +108,9 @@ Run the same steps from `scripts/ci-build.sh` locally — every command is plain
 
 Follow the [official compiling guide](https://github.com/FunkinCrew/Funkin/blob/v0.8.6/docs/COMPILING.md) on an aarch64 host, then apply `scripts/arm64-patches.sh` (without the sysroot argument) and `haxelib run lime build linux -release -DHXCPP_ARM64 -DHXCPP_LINUX_ARM64`.
 
+### D. Multiarch compiling script
+Install the FunkinARM64AutoCompile script in Releases, do chmod +x build_fnf_vslice.sh and sudo ./build_fnf_vslice.
+Compile using the user-friendly terminal GUI/Whiptail.
 
 🐛 Bug Reports & Feedback
 If you encounter any graphical glitches, performance drops, or audio stuttering on your specific ARM device, please open an issue on the Issues Tracker with your device details and OS version.
@@ -116,4 +119,5 @@ If you encounter any graphical glitches, performance drops, or audio stuttering 
 
 * **Game & assets:** [The Funkin' Crew / FunkinCrew](https://github.com/FunkinCrew/Funkin) — ninjamuffin99, PhantomArcade, kawaisprite, evilsk8r and contributors
 * **Engine:** HaxeFlixel / Lime / OpenFL
-* **ARM64 port & packaging:** Miiyamoto255/FunkinCrew
+* **ARM64 port & packaging:** Miiyamoto255
+* Not associated with The Funkin' Crew
