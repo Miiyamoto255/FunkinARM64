@@ -713,8 +713,12 @@ build_linux_arm_native() {
     export HXCPP_COMPILE_THREADS="$(nproc)"
     log "Rebuilding Lime native binaries for Linux ($deb_arch)..."
     if ! haxelib run lime rebuild linux "$lime_arch" $hxcpp_def -nocffi ${EXTRA_DEFINES[@]+"${EXTRA_DEFINES[@]}"}; then
-        log "Retrying lime rebuild linux with -Drpi for ARM SIMD compatibility..."
-        haxelib run lime rebuild linux "$lime_arch" -Drpi $hxcpp_def -nocffi ${EXTRA_DEFINES[@]+"${EXTRA_DEFINES[@]}"}
+        log "Retrying lime rebuild linux with -rpi flag for ARM64/ARM32 Linux..."
+        if [[ "$deb_arch" == "arm64" ]]; then
+            haxelib run lime rebuild linux -rpi -64 $hxcpp_def -nocffi ${EXTRA_DEFINES[@]+"${EXTRA_DEFINES[@]}"}                 || haxelib run lime rebuild linux -rpi -arm64 $hxcpp_def -nocffi ${EXTRA_DEFINES[@]+"${EXTRA_DEFINES[@]}"}
+        else
+            haxelib run lime rebuild linux -rpi -armv7 $hxcpp_def -nocffi ${EXTRA_DEFINES[@]+"${EXTRA_DEFINES[@]}"}
+        fi
     fi
 
     log "Compiling FNF V-Slice for Linux ($deb_arch)..."
@@ -849,7 +853,11 @@ haxelib --always run lime setup -nocffi
 haxelib run lime rebuild tools -nocffi || true
 haxelib run lime rebuild hxcpp -nocffi || true
 if ! haxelib run lime rebuild linux $lime_arch $hxcpp_def -nocffi ${EXTRA_DEFINES[*]:-}; then
-    haxelib run lime rebuild linux $lime_arch -Drpi $hxcpp_def -nocffi ${EXTRA_DEFINES[*]:-}
+    if [ "$deb_arch" = "arm64" ]; then
+        haxelib run lime rebuild linux -rpi -64 $hxcpp_def -nocffi ${EXTRA_DEFINES[*]:-}             || haxelib run lime rebuild linux -rpi -arm64 $hxcpp_def -nocffi ${EXTRA_DEFINES[*]:-}
+    else
+        haxelib run lime rebuild linux -rpi -armv7 $hxcpp_def -nocffi ${EXTRA_DEFINES[*]:-}
+    fi
 fi
 haxelib run lime build linux $BUILD_MODE $lime_arch $hxcpp_def ${EXTRA_DEFINES[*]:-}
 CHROOT_EOF
