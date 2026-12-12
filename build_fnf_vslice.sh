@@ -594,6 +594,44 @@ for dep in data.get("dependencies", []):
 PYEOF
 }
 
+patch_lime_openal_for_arm() {
+    local openal_dir=".haxelib/lime/git/project/lib/openal"
+    [[ -d "$openal_dir" ]] || return 0
+    log "Patching Lime OpenAL headers for ARM (disabling x86 HAVE_CPUID_H / SSE)..."
+    python3 - <<'PYINNER'
+import os
+
+arm_guard = '''
+/* FNF_ARM_PATCHED */
+#if defined(__aarch64__) || defined(__arm__)
+#undef HAVE_CPUID_H
+#undef HAVE_SSE
+#undef HAVE_SSE2
+#undef HAVE_SSE3
+#undef HAVE_SSE4_1
+#endif
+'''
+
+for root, _, files in os.walk(".haxelib/lime/git/project/lib/openal"):
+    for fn in files:
+        if fn in ("config.h", "config_simd.h", "cpu_caps.cpp"):
+            p = os.path.join(root, fn)
+            with open(p, "r", encoding="utf-8", errors="ignore") as f:
+                c = f.read()
+            if "FNF_ARM_PATCHED" in c:
+                continue
+            if fn == "cpu_caps.cpp":
+                c = "/* FNF_ARM_PATCHED */\n" + c.replace(
+                    "#include <cpuid.h>",
+                    "#if defined(__x86_64__) || defined(__i386__)\n#include <cpuid.h>\n#endif"
+                )
+            else:
+                c = c + arm_guard
+            with open(p, "w", encoding="utf-8") as f:
+                f.write(c)
+PYINNER
+}
+
 setup_haxelibs_and_lime() {
     cd "$SRC_DIR"
     git config --global advice.detachedHead false || true
@@ -623,6 +661,9 @@ setup_haxelibs_and_lime() {
         git -C .haxelib/lime/git submodule init || true
         git -C .haxelib/lime/git submodule sync || true
         git -C .haxelib/lime/git submodule update --init --recursive --depth 1 || true
+    fi
+    if is_host_arm64 || is_host_arm32; then
+        patch_lime_openal_for_arm
     fi
 
     haxelib --always run lime setup -nocffi
@@ -848,6 +889,27 @@ fi
 if [ -d ".haxelib/lime/git" ]; then
     git -C .haxelib/lime/git submodule update --init --recursive --depth 1 || true
 fi
+python3 - <<'PYINNER'
+import os
+arm_guard = "\n/* FNF_ARM_PATCHED */\n#if defined(__aarch64__) || defined(__arm__)\n#undef HAVE_CPUID_H\n#undef HAVE_SSE\n#undef HAVE_SSE2\n#undef HAVE_SSE3\n#undef HAVE_SSE4_1\n#endif\n"
+for root, _, files in os.walk(".haxelib/lime/git/project/lib/openal"):
+    for fn in files:
+        if fn in ("config.h", "config_simd.h", "cpu_caps.cpp"):
+            p = os.path.join(root, fn)
+            with open(p, "r", encoding="utf-8", errors="ignore") as f:
+                c = f.read()
+            if "FNF_ARM_PATCHED" in c:
+                continue
+            if fn == "cpu_caps.cpp":
+                c = "/* FNF_ARM_PATCHED */\n" + c.replace(
+                    "#include <cpuid.h>",
+                    "#if defined(__x86_64__) || defined(__i386__)\n#include <cpuid.h>\n#endif"
+                )
+            else:
+                c = c + arm_guard
+            with open(p, "w", encoding="utf-8") as f:
+                f.write(c)
+PYINNER
 
 haxelib --always run lime setup -nocffi
 haxelib run lime rebuild tools -nocffi || true
