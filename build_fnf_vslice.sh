@@ -599,7 +599,7 @@ patch_lime_openal_for_arm() {
     [[ -d "$openal_dir" ]] || return 0
     log "Patching Lime OpenAL headers for ARM (disabling x86 HAVE_CPUID_H / SSE)..."
     python3 - <<'PYINNER'
-import os
+import os, re
 
 arm_guard = '''
 /* FNF_ARM_PATCHED */
@@ -612,23 +612,28 @@ arm_guard = '''
 #endif
 '''
 
-for root, _, files in os.walk(".haxelib/lime/git/project/lib/openal"):
-    for fn in files:
-        if fn in ("config.h", "config_simd.h", "cpu_caps.cpp"):
-            p = os.path.join(root, fn)
-            with open(p, "r", encoding="utf-8", errors="ignore") as f:
-                c = f.read()
-            if "FNF_ARM_PATCHED" in c:
-                continue
-            if fn == "cpu_caps.cpp":
-                c = "/* FNF_ARM_PATCHED */\n" + c.replace(
-                    "#include <cpuid.h>",
-                    "#if defined(__x86_64__) || defined(__i386__)\n#include <cpuid.h>\n#endif"
-                )
-            else:
-                c = c + arm_guard
-            with open(p, "w", encoding="utf-8") as f:
-                f.write(c)
+for base in (".haxelib/lime/git/project/lib/openal", os.path.expanduser("~/haxelib/lime")):
+    if not os.path.isdir(base):
+        continue
+    for root, _, files in os.walk(base):
+        for fn in files:
+            if fn.endswith((".c", ".cpp", ".h", ".hpp")):
+                p = os.path.join(root, fn)
+                with open(p, "r", encoding="utf-8", errors="ignore") as f:
+                    c = f.read()
+                if "FNF_ARM_PATCHED" in c:
+                    continue
+                if re.search(r'#\s*include\s*[<"]cpuid\.h[>"]', c):
+                    c = "/* FNF_ARM_PATCHED */\n" + re.sub(
+                        r'(#\s*include\s*[<"]cpuid\.h[>"])',
+                        r'#if defined(__x86_64__) || defined(__i386__)\n\1\n#endif',
+                        c,
+                    )
+                    with open(p, "w", encoding="utf-8") as f:
+                        f.write(c)
+                elif fn.startswith("config") and fn.endswith(".h"):
+                    with open(p, "w", encoding="utf-8") as f:
+                        f.write(c + arm_guard)
 PYINNER
 }
 
